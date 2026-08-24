@@ -1,33 +1,42 @@
-import logging
-from src.config import config
+"""Explainable alert decisions derived from monitoring reports."""
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
-logger = logging.getLogger(__name__)
+from __future__ import annotations
 
-def check_drift_alert(drift_results: dict) -> dict:
-    drift_share = drift_results.get("drift_share", 0)
-    drifted = drift_share > config.DRIFT_THRESHOLD
-    if drifted:
-        logger.warning(f"DRIFT ALERT: drift_share={drift_share} exceeds threshold={config.DRIFT_THRESHOLD}")
-    else:
-        logger.info(f"No drift detected: drift_share={drift_share}")
+from src.config import Settings
+
+
+def build_alerts(
+    drift_report: dict[str, object],
+    performance_report: dict[str, object],
+    settings: Settings | None = None,
+) -> dict[str, dict[str, object]]:
+    """Create neutral review signals without claiming automatic remediation."""
+
+    active = settings or Settings()
+    dataset_drifted = bool(drift_report["dataset_drifted"])
+    drifted_count = int(drift_report["drifted_feature_count"])
+    feature_count = int(drift_report["feature_count"])
+    f1_drop = float(performance_report["f1_drop"])
+    performance_degraded = f1_drop >= active.performance_drop_threshold
     return {
-        "alert": drifted,
-        "drift_share": drift_share,
-        "threshold": config.DRIFT_THRESHOLD,
-        "message": "DRIFT DETECTED - Retraining recommended!" if drifted else "No drift detected.",
-    }
-
-def check_performance_alert(perf_results: dict) -> dict:
-    f1_drop = perf_results.get("f1_drop", 0)
-    degraded = f1_drop > config.PERFORMANCE_DROP_THRESHOLD
-    if degraded:
-        logger.warning(f"PERFORMANCE ALERT: f1_drop={f1_drop} exceeds threshold={config.PERFORMANCE_DROP_THRESHOLD}")
-    else:
-        logger.info(f"Performance stable: f1_drop={f1_drop}")
-    return {
-        "alert": degraded,
-        "f1_drop": f1_drop,
-        "threshold": config.PERFORMANCE_DROP_THRESHOLD,
-        "message": "PERFORMANCE DEGRADED - Retraining recommended!" if degraded else "Performance stable.",
+        "drift": {
+            "alert": dataset_drifted,
+            "severity": "review" if dataset_drifted else "stable",
+            "message": (
+                f"Review required: {drifted_count} of {feature_count} features crossed "
+                "the configured statistical criteria."
+                if dataset_drifted
+                else "No dataset-level drift alert under the configured criteria."
+            ),
+        },
+        "performance": {
+            "alert": performance_degraded,
+            "severity": "review" if performance_degraded else "stable",
+            "threshold": active.performance_drop_threshold,
+            "message": (
+                f"Review required: held-out-to-current F1 decreased by {f1_drop:.3f}."
+                if performance_degraded
+                else "No configured F1 degradation alert."
+            ),
+        },
     }

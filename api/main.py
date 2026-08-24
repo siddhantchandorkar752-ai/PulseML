@@ -1,78 +1,96 @@
-import sys
-import os
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import logging
+"""FastAPI surface for PulseML's verified demo and bounded custom analyses."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from functools import lru_cache
+
+import pandas as pd
 from fastapi import FastAPI, HTTPException
-from src.data_loader import prepare_data
-from src.model import train_model, evaluate_model, save_model, load_model
-from src.monitor import run_drift_report, run_performance_report, load_data
-from src.alerts import check_drift_alert, check_performance_alert
+from pydantic import BaseModel, ConfigDict, Field
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
-logger = logging.getLogger(__name__)
+from src.config import Settings
+from src.data_loader import DataValidationError, validate_pair
+from src.service import build_demo_snapshot, build_monitoring_snapshot
 
-app = FastAPI(title="PulseML API", description="ML Monitoring & Drift Detection", version="1.0.0")
+API_VERSION = "2.0.0"
 
-@app.get("/health")
-def health():
-    return {"status": "ok", "service": "PulseML"}
 
-@app.post("/prepare")
-def prepare():
-    try:
-        reference, production = prepare_data()
-        return {"status": "success", "reference_rows": len(reference), "production_rows": len(production)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+class MonitorRequest(BaseModel):
+    """Bounded labeled reference/current records for one analysis."""
 
-@app.post("/train")
-def train():
-    try:
-        reference, _ = load_data()
-        model = train_model(reference)
-        metrics = evaluate_model(model, reference)
-        save_model(model)
-        return {"status": "success", "metrics": metrics}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    model_config = ConfigDict(extra="forbid")
 
-@app.get("/drift")
-def drift():
-    try:
-        reference, production = load_data()
-        drift_results = run_drift_report(reference, production)
-        alert = check_drift_alert(drift_results)
-        return {"drift": drift_results, "alert": alert}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    reference: list[dict[str, float]] = Field(min_length=200, max_length=5_000)
+    current: list[dict[str, float]] = Field(min_length=200, max_length=5_000)
+    target_column: str = Field(default="is_fraud", min_length=1, max_length=100)
 
-@app.get("/performance")
-def performance():
-    try:
-        reference, production = load_data()
-        model = load_model()
-        perf_results = run_performance_report(reference, production, model)
-        alert = check_performance_alert(perf_results)
-        return {"performance": perf_results, "alert": alert}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
 
-@app.get("/monitor")
-def monitor():
-    try:
-        reference, production = load_data()
-        model = load_model()
-        drift_results = run_drift_report(reference, production)
-        perf_results = run_performance_report(reference, production, model)
-        drift_alert = check_drift_alert(drift_results)
-        perf_alert = check_performance_alert(perf_results)
+@lru_cache(maxsize=1)
+def get_demo_snapshot() -> dict[str, object]:
+    """Build the deterministic demo once per API process."""
+
+    return build_demo_snapshot(Settings.from_environment())
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title="PulseML API",
+        description=(
+            "Transparent model monitoring with held-out performance metrics and "
+            "PSI/KS drift evidence."
+        ),
+        version=API_VERSION,
+    )
+
+    @app.get("/")
+    def root() -> dict[str, str]:
         return {
-            "drift": drift_results,
-            "performance": perf_results,
-            "alerts": {
-                "drift_alert": drift_alert,
-                "performance_alert": perf_alert,
-            }
+            "service": "PulseML",
+            "version": API_VERSION,
+            "docs": "/docs",
+            "evidence": "/v1/demo",
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok", "service": "PulseML", "version": API_VERSION}
+
+    @app.get("/v1/demo")
+    def demo() -> dict[str, object]:
+        return get_demo_snapshot()
+
+    @app.get("/v1/drift")
+    def demo_drift() -> object:
+        return get_demo_snapshot()["drift"]
+
+    @app.get("/v1/performance")
+    def demo_performance() -> object:
+        return get_demo_snapshot()["performance"]
+
+    @app.get("/v1/alerts")
+    def demo_alerts() -> object:
+        return get_demo_snapshot()["alerts"]
+
+    @app.post("/v1/monitor")
+    def monitor(request: MonitorRequest) -> dict[str, object]:
+        settings = replace(
+            Settings.from_environment(),
+            target_column=request.target_column,
+        )
+        try:
+            pair = validate_pair(
+                pd.DataFrame.from_records(request.reference),
+                pd.DataFrame.from_records(request.current),
+                target_column=request.target_column,
+                settings=settings,
+                source="user-provided labeled API records",
+            )
+            return build_monitoring_snapshot(pair, settings)
+        except DataValidationError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+
+    return app
+
+
+app = create_app()

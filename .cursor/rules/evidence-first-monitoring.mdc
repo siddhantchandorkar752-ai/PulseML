@@ -1,0 +1,27 @@
+---
+description: Evidence, evaluation, data, and supply-chain rules for every PulseML change
+alwaysApply: true
+---
+
+# PulseML engineering contract
+
+- Report reference model quality only from data excluded from fitting. Never report training-set
+  metrics as model performance.
+- Label built-in scenario output as synthetic demonstration evidence. Do not infer production
+  quality, business impact, 24/7 operation, automatic adaptation, or fraud-detection accuracy.
+- Preserve transparent drift evidence: reference-derived PSI bins, two-sided KS tests, and an
+  explicit family-wise multiple-testing correction.
+- Describe thresholds as configurable review criteria, not universal production standards.
+- Require labeled current data for performance comparison. Distribution drift alone is not proof
+  of performance degradation or a reason to retrain automatically.
+- Keep reference/current schemas aligned, numeric, finite, binary-labeled, and bounded by row and
+  feature limits before model work begins.
+- Process uploaded data in memory unless persistence is an explicit, separately reviewed feature.
+  Never log rows, credentials, private paths, or model inputs.
+- Persist XGBoost artifacts only with its documented JSON/UBJSON model format and validated
+  metadata. Do not load pickle/joblib artifacts from untrusted sources.
+- Keep tests deterministic, offline, credential-free, and based on synthetic fixtures.
+- Never commit virtual environments, bytecode, datasets, reports, local `.env` files, or generated
+  model artifacts.
+- Keep README and UI claims aligned with code and reproducible evidence. Mark hosted API or custom
+  dataset behavior unverified until directly exercised in that environment.
