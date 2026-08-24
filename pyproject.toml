@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools==84.0.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pulseml-monitoring"
+version = "2.0.0"
+description = "Evidence-first model monitoring with held-out performance and PSI/KS drift"
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+license = "MIT"
+authors = [{ name = "Siddhant Chandorkar" }]
+dependencies = [
+  "numpy==2.5.2",
+  "pandas==3.0.5",
+  "scikit-learn==1.9.0",
+  "scipy==1.18.1",
+  "xgboost==3.4.1",
+]
+
+[project.optional-dependencies]
+ui = ["plotly==6.9.0", "streamlit==1.62.0"]
+api = ["fastapi==0.141.1", "pydantic==2.13.4", "uvicorn==0.52.4"]
+dev = ["httpx==0.28.1", "pytest==9.1.1", "ruff==0.16.4"]
+security = ["pip-audit==2.10.1"]
+
+[tool.setuptools]
+py-modules = ["app"]
+
+[tool.setuptools.packages.find]
+include = ["src", "api"]
+namespaces = false
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-exclude = ["venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "S", "C4", "PIE", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101"]
+
+[tool.pytest.ini_options]
+addopts = "-q"
+testpaths = ["tests"]
